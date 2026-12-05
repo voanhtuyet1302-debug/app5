@@ -1,0 +1,71 @@
+name: Build Android TV Box APK
+
+on:
+  push:
+    branches: [ "*" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài đặt JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Thiết lập Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Chấp nhận toàn bộ giấy phép Android SDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: Cài đặt Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Biên dịch file APK (Android 7.0+)
+        run: |
+          V3_ZIP=$(find . -maxdepth 3 -name "*v3*.zip" | head -n 1)
+          if [ -n "$V3_ZIP" ]; then
+            echo "Phát hiện gói $V3_ZIP -> tự động giải nén sạch để biên dịch..."
+            rm -rf _extracted_v3
+            unzip -o "$V3_ZIP" -d _extracted_v3
+            SETTINGS_FILE=$(find _extracted_v3 -maxdepth 5 -name "settings.gradle" | head -n 1)
+          else
+            SETTINGS_FILE=$(find . -maxdepth 5 -name "settings.gradle" | head -n 1)
+            if [ -z "$SETTINGS_FILE" ]; then
+              ANY_ZIP=$(find . -maxdepth 3 -name "*.zip" | sort -r | head -n 1)
+              if [ -n "$ANY_ZIP" ]; then
+                echo "Tự động giải nén gói dự án: $ANY_ZIP"
+                rm -rf _extracted_src
+                unzip -o "$ANY_ZIP" -d _extracted_src
+                SETTINGS_FILE=$(find _extracted_src -maxdepth 5 -name "settings.gradle" | head -n 1)
+              fi
+            fi
+          fi
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "LỖI: Không tìm thấy settings.gradle hoặc file .zip dự án trong kho chứa!"
+            ls -la
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Thư mục dự án biên dịch: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Xuất file APK để tải về
+        uses: actions/upload-artifact@v4
+        with:
+          name: BongDaTV-AndroidBox-v3-APK
+          path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
